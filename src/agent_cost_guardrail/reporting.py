@@ -1,10 +1,11 @@
-"""JSON and Markdown reporting."""
+"""JSON, Markdown, and JUnit reporting."""
 
 from __future__ import annotations
 
 import json
 from dataclasses import asdict
 from typing import Any, Dict
+from xml.etree import ElementTree
 
 from .models import Evaluation
 
@@ -72,3 +73,71 @@ def render_markdown(evaluation: Evaluation) -> str:
             lines.append(f"- `{name}`: {count}")
 
     return "\n".join(lines) + "\n"
+
+
+def render_junit(evaluation: Evaluation) -> str:
+    decisions = evaluation.decisions
+    tests = max(1, len(decisions))
+    failures = sum(1 for decision in decisions if decision.level == "hard")
+    suite = ElementTree.Element(
+        "testsuite",
+        {
+            "name": "agent-cost-guardrail",
+            "tests": str(tests),
+            "failures": str(failures),
+            "errors": "0",
+            "skipped": "0",
+        },
+    )
+    suite.set("status", evaluation.status)
+    suite.set("session", evaluation.session.session_id)
+    suite.set("cost", f"{evaluation.cost.total_cost:.6f}")
+    suite.set("currency", evaluation.cost.currency)
+
+    if not decisions:
+        ElementTree.SubElement(
+            suite,
+            "testcase",
+            {
+                "classname": "agent-cost-guardrail",
+                "name": "policy.pass",
+            },
+        )
+    for decision in decisions:
+        testcase = ElementTree.SubElement(
+            suite,
+            "testcase",
+            {
+                "classname": "agent-cost-guardrail",
+                "name": decision.code,
+            },
+        )
+        body = _decision_text(decision)
+        if decision.level == "hard":
+            failure = ElementTree.SubElement(
+                testcase,
+                "failure",
+                {
+                    "type": decision.level,
+                    "message": decision.message,
+                },
+            )
+            failure.text = body
+        else:
+            system_out = ElementTree.SubElement(testcase, "system-out")
+            system_out.text = body
+    xml = ElementTree.tostring(suite, encoding="unicode")
+    return '<?xml version="1.0" encoding="UTF-8"?>\n' + xml + "\n"
+
+
+def _decision_text(decision) -> str:
+    return json.dumps(
+        {
+            "code": decision.code,
+            "level": decision.level,
+            "message": decision.message,
+            "details": decision.details,
+        },
+        ensure_ascii=False,
+        sort_keys=True,
+    )

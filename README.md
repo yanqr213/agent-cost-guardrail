@@ -1,6 +1,6 @@
 # agent-cost-guardrail
 
-agent-cost-guardrail 是一个面向 AI 代理开发者的成本/预算护栏工具。它可以读取 Codex、Claude Code、自研 Agent 或 CI 产出的会话转录、token/工具调用账本、模型价格表和团队预算策略，判断本次任务是否超预算、是否需要降级模型、是否应该拆分任务，并输出 JSON 与 Markdown 报告。
+agent-cost-guardrail 是一个面向 AI 代理开发者的成本/预算护栏工具。它可以读取 Codex、Claude Code、自研 Agent 或 CI 产出的会话转录、token/工具调用账本、模型价格表和团队预算策略，判断本次任务是否超预算、是否需要降级模型、是否应该拆分任务，并输出 JSON、Markdown 与 JUnit 报告。
 
 项目目标是“能接入自动化的工程工具”，不是一次性 demo：纯 Python 标准库实现核心逻辑，提供 CLI、可导入 API、配置校验、退出码、示例、测试和 GitHub Actions CI。
 
@@ -78,13 +78,13 @@ agent-cost-guardrail validate-config \
 ### `evaluate`
 
 ```bash
-agent-cost-guardrail evaluate INPUT [INPUT ...] [--policy policy.json] [--prices prices.json] [--format json|markdown] [--output report.json] [--always-zero]
+agent-cost-guardrail evaluate INPUT [INPUT ...] [--policy policy.json] [--prices prices.json] [--format json|markdown|junit] [--output report.json] [--always-zero]
 ```
 
 - `INPUT` 支持 JSON、JSONL、普通文本转录；多个输入会合并为一次评估。
 - `--policy` 指定预算策略。省略时使用保守默认策略。
 - `--prices` 指定价格表。省略时使用包内示例价格表；生产环境应显式传入团队维护的价格表。
-- `--format` 输出 `json` 或 `markdown`。
+- `--format` 输出 `json`、`markdown` 或 `junit`。
 - `--output` 写入报告文件；省略时输出到 stdout。
 - `--always-zero` 适合 advisory CI，只生成报告但不阻断流水线。
 
@@ -241,7 +241,7 @@ JSON 报告包含：
 - `decisions`: 命中的策略项，含 `code`、`level`、`message`、`details`
 - `recommendations`: 降级模型、拆分任务、减少上下文、补价格表等建议
 
-Markdown 报告适合写入 CI summary 或 PR 评论。
+Markdown 报告适合写入 CI summary 或 PR 评论。JUnit 报告适合上传到测试报告面板：hard decision 会渲染为 failure，soft decision 会写入 `system-out`，通过策略时会输出一个 `policy.pass` testcase。
 
 ## CI / Agent 集成
 
@@ -255,6 +255,18 @@ GitHub Actions 示例：
       --prices .guardrail/prices.json \
       --format markdown \
       --output guardrail-report.md
+```
+
+生成 JUnit 报告给 CI 测试面板：
+
+```yaml
+- name: Evaluate agent cost as JUnit
+  run: |
+    agent-cost-guardrail evaluate artifacts/agent-session.jsonl \
+      --policy .guardrail/policy.json \
+      --prices .guardrail/prices.json \
+      --format junit \
+      --output guardrail-report.xml
 ```
 
 如果希望只告警不阻断：
@@ -318,7 +330,7 @@ python -m agent_cost_guardrail validate-config --policy examples/policy.json --p
 - `src/agent_cost_guardrail/costing.py`: 成本估算
 - `src/agent_cost_guardrail/policy.py`: 阈值和退出码
 - `src/agent_cost_guardrail/recommendations.py`: 建议引擎
-- `src/agent_cost_guardrail/reporting.py`: JSON / Markdown 报告
+- `src/agent_cost_guardrail/reporting.py`: JSON / Markdown / JUnit 报告
 - `src/agent_cost_guardrail/cli.py`: CLI
 - `tests/`: 标准库 unittest 测试
 
@@ -330,7 +342,7 @@ python -m agent_cost_guardrail validate-config --policy examples/policy.json --p
 
 ## English
 
-agent-cost-guardrail is a Python 3.9+ CLI and importable API for AI-agent budget enforcement. It reads session transcripts, token/tool-call ledgers, model pricing catalogs, and team budget policies, then reports whether a task is within budget, should warn, should downgrade models, should be split, or must be blocked.
+agent-cost-guardrail is a Python 3.9+ CLI and importable API for AI-agent budget enforcement. It reads session transcripts, token/tool-call ledgers, model pricing catalogs, and team budget policies, then reports whether a task is within budget, should warn, should downgrade models, should be split, or must be blocked. Reports are available as JSON, Markdown, or JUnit XML.
 
 ### Use Cases
 
@@ -378,6 +390,16 @@ agent-cost-guardrail evaluate examples/session.jsonl \
   --prices examples/prices.json \
   --format markdown \
   --output guardrail-report.md
+```
+
+Write a JUnit XML report:
+
+```bash
+agent-cost-guardrail evaluate examples/session.jsonl \
+  --policy examples/policy.json \
+  --prices examples/prices.json \
+  --format junit \
+  --output guardrail-report.xml
 ```
 
 Validate config:
@@ -478,7 +500,7 @@ Policy behavior:
 
 ### Report Format
 
-JSON reports include `status`, `exit_code`, session metadata and transcript preview, cost totals, per-model cost details, policy decisions, and recommendations. Markdown reports contain the same information in a human-readable form suitable for CI summaries or pull request comments.
+JSON reports include `status`, `exit_code`, session metadata and transcript preview, cost totals, per-model cost details, policy decisions, and recommendations. Markdown reports contain the same information in a human-readable form suitable for CI summaries or pull request comments. JUnit reports make hard decisions test failures and place soft warnings in `system-out`.
 
 The full transcript is not emitted in reports; only a bounded preview is included to reduce accidental leakage in logs.
 
@@ -494,6 +516,18 @@ GitHub Actions:
       --prices .guardrail/prices.json \
       --format markdown \
       --output guardrail-report.md
+```
+
+JUnit report for CI dashboards:
+
+```yaml
+- name: Evaluate agent cost as JUnit
+  run: |
+    agent-cost-guardrail evaluate artifacts/agent-session.jsonl \
+      --policy .guardrail/policy.json \
+      --prices .guardrail/prices.json \
+      --format junit \
+      --output guardrail-report.xml
 ```
 
 Recommended integration flow:
@@ -548,5 +582,5 @@ Main modules:
 - `costing.py`: cost estimation
 - `policy.py`: thresholds and exit codes
 - `recommendations.py`: recommendation engine
-- `reporting.py`: JSON and Markdown reports
+- `reporting.py`: JSON, Markdown, and JUnit reports
 - `cli.py`: command-line interface

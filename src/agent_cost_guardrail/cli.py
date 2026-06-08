@@ -12,7 +12,7 @@ from .api import evaluate_files
 from .config import load_policy, load_price_catalog
 from .errors import GuardrailError
 from .policy import EXIT_ERROR
-from .reporting import render_json, render_markdown
+from .reporting import render_json, render_junit, render_markdown
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -29,9 +29,9 @@ def build_parser() -> argparse.ArgumentParser:
     evaluate.add_argument("--prices", type=Path, help="Model price catalog JSON file.")
     evaluate.add_argument(
         "--format",
-        choices=["json", "markdown"],
+        choices=["json", "markdown", "junit"],
         default="json",
-        help="Report format for stdout.",
+        help="Report format.",
     )
     evaluate.add_argument("--output", type=Path, help="Write the report to a file instead of stdout.")
     evaluate.add_argument(
@@ -72,7 +72,12 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
 
 def _cmd_evaluate(args: argparse.Namespace) -> int:
     evaluation = evaluate_files(args.inputs, policy_path=args.policy, prices_path=args.prices)
-    report = render_json(evaluation) if args.format == "json" else render_markdown(evaluation)
+    if args.format == "json":
+        report = render_json(evaluation)
+    elif args.format == "junit":
+        report = render_junit(evaluation)
+    else:
+        report = render_markdown(evaluation)
     _write_report(report, args.output)
     return 0 if args.always_zero else evaluation.exit_code
 

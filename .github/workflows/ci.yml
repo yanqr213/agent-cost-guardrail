@@ -24,3 +24,4 @@ jobs:
         run: |
           agent-cost-guardrail validate-config --policy examples/policy.json --prices examples/prices.json
           agent-cost-guardrail evaluate examples/session.json --policy examples/policy.json --prices examples/prices.json --format json --always-zero
+          agent-cost-guardrail evaluate examples/session.json --policy examples/policy.json --prices examples/prices.json --format junit --output reports/guardrail-junit.xml --always-zero

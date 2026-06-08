@@ -1,5 +1,6 @@
 import json
 import unittest
+from xml.etree import ElementTree
 
 from agent_cost_guardrail.api import evaluate_session
 from agent_cost_guardrail.config import policy_from_mapping, price_catalog_from_mapping
@@ -7,7 +8,7 @@ from agent_cost_guardrail.costing import estimate_cost
 from agent_cost_guardrail.errors import PricingError
 from agent_cost_guardrail.models import BudgetPolicy, Session, Usage
 from agent_cost_guardrail.policy import EXIT_BLOCK, EXIT_OK, EXIT_WARN
-from agent_cost_guardrail.reporting import render_json, render_markdown
+from agent_cost_guardrail.reporting import render_json, render_junit, render_markdown
 
 
 def prices():
@@ -219,6 +220,41 @@ class ReportingTests(unittest.TestCase):
         self.assertIn("Agent Cost Guardrail Report", markdown)
         self.assertIn("| Model |", markdown)
         self.assertIn("PASS", markdown)
+
+    def test_render_junit_pass_has_single_testcase(self):
+        session = Session(session_id="s1", usage=[Usage(model="cheap", input_tokens=1)])
+        evaluation = evaluate_session(session, policy=BudgetPolicy(max_cost=100), prices=prices())
+
+        root = ElementTree.fromstring(render_junit(evaluation))
+
+        self.assertEqual(root.attrib["tests"], "1")
+        self.assertEqual(root.attrib["failures"], "0")
+        self.assertEqual(root.find("testcase").attrib["name"], "policy.pass")
+
+    def test_render_junit_hard_decision_becomes_failure(self):
+        session = Session(session_id="s1", usage=[Usage(model="cheap", input_tokens=1000000)])
+        evaluation = evaluate_session(session, policy=BudgetPolicy(max_cost=1), prices=prices())
+
+        root = ElementTree.fromstring(render_junit(evaluation))
+
+        self.assertEqual(root.attrib["status"], "block")
+        self.assertEqual(root.attrib["failures"], "1")
+        failure = root.find("testcase/failure")
+        self.assertIsNotNone(failure)
+        self.assertIn("hard_budget_exceeded", failure.text)
+
+    def test_render_junit_soft_decision_goes_to_system_out(self):
+        session = Session(session_id="s1", usage=[Usage(model="cheap", input_tokens=800000)])
+        policy = BudgetPolicy(max_cost=1, soft_limit=0.8, hard_limit=1)
+        evaluation = evaluate_session(session, policy=policy, prices=prices())
+
+        root = ElementTree.fromstring(render_junit(evaluation))
+
+        self.assertEqual(root.attrib["status"], "warn")
+        self.assertEqual(root.attrib["failures"], "0")
+        system_out = root.find("testcase/system-out")
+        self.assertIsNotNone(system_out)
+        self.assertIn("soft_budget_exceeded", system_out.text)
 
 
 if __name__ == "__main__":

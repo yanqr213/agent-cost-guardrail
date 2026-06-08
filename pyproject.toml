@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agent-cost-guardrail"
-version = "0.1.0"
+version = "0.2.0"
 description = "Budget and cost guardrails for AI agent sessions."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -28,8 +28,8 @@ classifiers = [
 ]
 
 [project.urls]
-Homepage = "https://github.com/your-org/agent-cost-guardrail"
-Issues = "https://github.com/your-org/agent-cost-guardrail/issues"
+Homepage = "https://github.com/yanqr213/agent-cost-guardrail"
+Issues = "https://github.com/yanqr213/agent-cost-guardrail/issues"
 
 [project.scripts]
 agent-cost-guardrail = "agent_cost_guardrail.cli:main"

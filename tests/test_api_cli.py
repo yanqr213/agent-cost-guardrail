@@ -4,6 +4,7 @@ import json
 import tempfile
 import unittest
 from pathlib import Path
+from xml.etree import ElementTree
 
 from agent_cost_guardrail.api import evaluate_files
 from agent_cost_guardrail.cli import main
@@ -112,6 +113,40 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("Agent Cost Guardrail Report", content)
+
+    def test_cli_evaluate_junit_output_file_preserves_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session = root / "session.json"
+            output = root / "nested" / "guardrail.xml"
+            policy = root / "policy.json"
+            prices = root / "prices.json"
+            session.write_text('{"usage":{"model":"m","input_tokens":1000000}}', encoding="utf-8")
+            policy.write_text('{"max_cost":1,"soft_limit":0.8,"hard_limit":1}', encoding="utf-8")
+            prices.write_text(
+                '{"models":{"m":{"input_per_million":1,"output_per_million":2}}}',
+                encoding="utf-8",
+            )
+
+            code = main(
+                [
+                    "evaluate",
+                    str(session),
+                    "--policy",
+                    str(policy),
+                    "--prices",
+                    str(prices),
+                    "--format",
+                    "junit",
+                    "--output",
+                    str(output),
+                ]
+            )
+
+            root_xml = ElementTree.fromstring(output.read_text(encoding="utf-8"))
+
+        self.assertEqual(code, 2)
+        self.assertEqual(root_xml.attrib["failures"], "1")
 
     def test_cli_returns_warn_code(self):
         with tempfile.TemporaryDirectory() as tmp:
