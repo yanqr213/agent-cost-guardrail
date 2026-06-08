@@ -1,0 +1,34 @@
+{
+  "session_id": "codex-task-2026-06-08-001",
+  "team": "platform-ai",
+  "task": "Implement a budget guardrail package",
+  "transcript": [
+    "User requested a Python CLI and API package.",
+    "Agent inspected the workspace, edited files, and ran tests."
+  ],
+  "usage": [
+    {
+      "model": "gpt-4.1",
+      "input_tokens": 82000,
+      "output_tokens": 17500,
+      "cached_input_tokens": 12000,
+      "reasoning_tokens": 4000,
+      "tool_calls": {
+        "shell": 28,
+        "apply_patch": 6
+      }
+    },
+    {
+      "model": "gpt-4.1-mini",
+      "input_tokens": 16000,
+      "output_tokens": 5000,
+      "tool_calls": {
+        "shell": 5
+      }
+    }
+  ],
+  "metadata": {
+    "agent": "codex",
+    "runner": "local"
+  }
+}

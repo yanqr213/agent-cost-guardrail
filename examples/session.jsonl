@@ -1,0 +1,4 @@
+{"type":"message","session_id":"agent-jsonl-001","team":"tooling","message":"Plan implementation"}
+{"type":"usage","model":"claude-sonnet-4","input_tokens":42000,"output_tokens":9000,"cached_input_tokens":5000,"tool_calls":{"shell":12}}
+{"type":"tool","tool":"shell","message":"Ran unit tests"}
+{"type":"usage","model":"claude-haiku-3.5","input_tokens":8000,"output_tokens":1800}

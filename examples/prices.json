@@ -1,0 +1,37 @@
+{
+  "currency": "USD",
+  "source": "example only; replace with your vendor-approved pricing table",
+  "updated_at": "2026-06-08",
+  "models": {
+    "gpt-4.1": {
+      "input_per_million": 2.0,
+      "output_per_million": 8.0,
+      "cached_input_per_million": 0.5,
+      "reasoning_per_million": 8.0,
+      "tool_call_prices": {
+        "web_search": 0.01
+      }
+    },
+    "gpt-4.1-mini": {
+      "input_per_million": 0.4,
+      "output_per_million": 1.6,
+      "cached_input_per_million": 0.1,
+      "reasoning_per_million": 1.6
+    },
+    "claude-sonnet-4": {
+      "input_per_million": 3.0,
+      "output_per_million": 15.0,
+      "cached_input_per_million": 0.3
+    },
+    "claude-haiku-3.5": {
+      "input_per_million": 0.8,
+      "output_per_million": 4.0,
+      "cached_input_per_million": 0.08
+    }
+  },
+  "aliases": {
+    "gpt-4.1-2025-04-14": "gpt-4.1",
+    "sonnet": "claude-sonnet-4",
+    "haiku": "claude-haiku-3.5"
+  }
+}

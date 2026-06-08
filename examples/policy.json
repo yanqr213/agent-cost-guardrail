@@ -1,0 +1,40 @@
+{
+  "currency": "USD",
+  "max_cost": 1.25,
+  "soft_limit": 0.8,
+  "hard_limit": 1.0,
+  "max_input_tokens": 180000,
+  "max_output_tokens": 40000,
+  "max_total_tokens": 220000,
+  "fallback_model": "gpt-4.1-mini",
+  "split_task_threshold": 0.9,
+  "require_known_prices": true,
+  "allow_models": [
+    "gpt-4.1",
+    "gpt-4.1-mini",
+    "claude-sonnet-4",
+    "claude-haiku-3.5"
+  ],
+  "deny_models": [],
+  "tool_call_limits": {
+    "web_search": 20,
+    "shell": 80,
+    "apply_patch": 40
+  },
+  "model_overrides": {
+    "gpt-4.1": {
+      "max_cost": 1.0,
+      "soft_limit": 0.75,
+      "hard_limit": 1.0,
+      "fallback_model": "gpt-4.1-mini"
+    },
+    "claude-sonnet-4": {
+      "max_cost": 1.0,
+      "fallback_model": "claude-haiku-3.5"
+    }
+  },
+  "metadata": {
+    "owner": "platform-ai",
+    "environment": "ci"
+  }
+}

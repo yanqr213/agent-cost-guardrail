@@ -1,0 +1,13 @@
+session_id: text-transcript-001
+model: gpt-4.1-mini
+
+User: Please inspect the repository and add cost guardrails.
+Assistant: I parsed files, edited code, and generated reports.
+
+input_tokens: 24000
+output_tokens: 6400
+cached_input_tokens: 2000
+reasoning_tokens: 1200
+tool: shell
+tool: shell
+tool: apply_patch
