@@ -8,9 +8,10 @@ from pathlib import Path
 from typing import Iterable, List, Optional
 
 from . import __version__
-from .api import evaluate_files
+from .api import evaluate_files, evaluate_session
 from .config import load_policy, load_price_catalog
 from .errors import GuardrailError
+from .models import Session, Usage
 from .policy import EXIT_ERROR
 from .reporting import render_json, render_junit, render_markdown
 
@@ -40,6 +41,37 @@ def build_parser() -> argparse.ArgumentParser:
         help="Always exit 0 after producing a report; useful for advisory CI jobs.",
     )
     evaluate.set_defaults(func=_cmd_evaluate)
+
+    estimate = subparsers.add_parser("estimate", help="Preflight an estimated model/token/tool budget.")
+    estimate.add_argument("--model", required=True, help="Model name to estimate.")
+    estimate.add_argument("--input-tokens", type=int, default=0, help="Estimated input tokens.")
+    estimate.add_argument("--output-tokens", type=int, default=0, help="Estimated output tokens.")
+    estimate.add_argument("--cached-input-tokens", type=int, default=0, help="Estimated cached input tokens.")
+    estimate.add_argument("--reasoning-tokens", type=int, default=0, help="Estimated reasoning/thinking tokens.")
+    estimate.add_argument(
+        "--tool",
+        action="append",
+        default=[],
+        help="Estimated tool call count as name=count. Repeatable.",
+    )
+    estimate.add_argument("--session-id", default="estimate", help="Synthetic session id for the report.")
+    estimate.add_argument("--team", help="Optional team/workspace label.")
+    estimate.add_argument("--task", help="Optional task goal for the report.")
+    estimate.add_argument("--policy", type=Path, help="Budget policy JSON file.")
+    estimate.add_argument("--prices", type=Path, help="Model price catalog JSON file.")
+    estimate.add_argument(
+        "--format",
+        choices=["json", "markdown", "junit"],
+        default="json",
+        help="Report format.",
+    )
+    estimate.add_argument("--output", type=Path, help="Write the report to a file instead of stdout.")
+    estimate.add_argument(
+        "--always-zero",
+        action="store_true",
+        help="Always exit 0 after producing a report; useful for advisory CI jobs.",
+    )
+    estimate.set_defaults(func=_cmd_estimate)
 
     validate = subparsers.add_parser("validate-config", help="Validate policy and price files.")
     validate.add_argument("--policy", type=Path, help="Budget policy JSON file.")
@@ -72,14 +104,42 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
 
 def _cmd_evaluate(args: argparse.Namespace) -> int:
     evaluation = evaluate_files(args.inputs, policy_path=args.policy, prices_path=args.prices)
-    if args.format == "json":
+    return _emit_evaluation(evaluation, args.format, args.output, args.always_zero)
+
+
+def _cmd_estimate(args: argparse.Namespace) -> int:
+    usage = Usage(
+        model=args.model,
+        input_tokens=_non_negative(args.input_tokens, "input-tokens"),
+        output_tokens=_non_negative(args.output_tokens, "output-tokens"),
+        cached_input_tokens=_non_negative(args.cached_input_tokens, "cached-input-tokens"),
+        reasoning_tokens=_non_negative(args.reasoning_tokens, "reasoning-tokens"),
+        tool_calls=_parse_tool_counts(args.tool),
+    )
+    session = Session(
+        session_id=args.session_id,
+        team=args.team,
+        task=args.task,
+        usage=[usage],
+        metadata={"source": "estimate"},
+    )
+    evaluation = evaluate_session(
+        session,
+        policy=load_policy(args.policy),
+        prices=load_price_catalog(args.prices),
+    )
+    return _emit_evaluation(evaluation, args.format, args.output, args.always_zero)
+
+
+def _emit_evaluation(evaluation, report_format: str, output: Optional[Path], always_zero: bool) -> int:
+    if report_format == "json":
         report = render_json(evaluation)
-    elif args.format == "junit":
+    elif report_format == "junit":
         report = render_junit(evaluation)
     else:
         report = render_markdown(evaluation)
-    _write_report(report, args.output)
-    return 0 if args.always_zero else evaluation.exit_code
+    _write_report(report, output)
+    return 0 if always_zero else evaluation.exit_code
 
 
 def _cmd_validate(args: argparse.Namespace) -> int:
@@ -115,6 +175,29 @@ def _write_report(report: str, output: Optional[Path]) -> None:
     else:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(report, encoding="utf-8")
+
+
+def _parse_tool_counts(values: Iterable[str]) -> dict[str, int]:
+    counts: dict[str, int] = {}
+    for raw in values:
+        if "=" not in raw:
+            raise GuardrailError(f"tool estimate must use name=count: {raw}")
+        name, value = raw.split("=", 1)
+        name = name.strip()
+        if not name:
+            raise GuardrailError(f"tool estimate is missing a tool name: {raw}")
+        try:
+            count = int(value)
+        except ValueError as exc:
+            raise GuardrailError(f"tool estimate count must be an integer: {raw}") from exc
+        counts[name] = counts.get(name, 0) + _non_negative(count, f"tool {name}")
+    return counts
+
+
+def _non_negative(value: int, label: str) -> int:
+    if value < 0:
+        raise GuardrailError(f"{label} must be non-negative")
+    return value
 
 
 def _example_policy() -> str:

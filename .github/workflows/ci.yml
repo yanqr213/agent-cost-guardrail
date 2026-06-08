@@ -25,3 +25,4 @@ jobs:
           agent-cost-guardrail validate-config --policy examples/policy.json --prices examples/prices.json
           agent-cost-guardrail evaluate examples/session.json --policy examples/policy.json --prices examples/prices.json --format json --always-zero
           agent-cost-guardrail evaluate examples/session.json --policy examples/policy.json --prices examples/prices.json --format junit --output reports/guardrail-junit.xml --always-zero
+          agent-cost-guardrail estimate --model gpt-4.1-mini --input-tokens 12000 --output-tokens 3000 --tool shell=8 --policy examples/policy.json --prices examples/prices.json --format markdown --output reports/estimate.md --always-zero

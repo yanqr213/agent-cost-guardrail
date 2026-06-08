@@ -114,6 +114,105 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Agent Cost Guardrail Report", content)
 
+    def test_cli_estimate_json_stdout(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prices = root / "prices.json"
+            prices.write_text(
+                '{"models":{"m":{"input_per_million":1,"output_per_million":2,"tool_call_prices":{"shell":0.01}}}}',
+                encoding="utf-8",
+            )
+            stdout = io.StringIO()
+
+            with contextlib.redirect_stdout(stdout):
+                code = main(
+                    [
+                        "estimate",
+                        "--model",
+                        "m",
+                        "--input-tokens",
+                        "1000",
+                        "--output-tokens",
+                        "2000",
+                        "--tool",
+                        "shell=3",
+                        "--prices",
+                        str(prices),
+                    ]
+                )
+
+        self.assertEqual(code, 0)
+        data = json.loads(stdout.getvalue())
+        self.assertEqual(data["session"]["usage"][0]["model"], "m")
+        self.assertEqual(data["cost"]["tool_calls"]["shell"], 3)
+
+    def test_cli_estimate_markdown_output_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            prices = root / "prices.json"
+            output = root / "reports" / "estimate.md"
+            prices.write_text(
+                '{"models":{"m":{"input_per_million":1,"output_per_million":2}}}',
+                encoding="utf-8",
+            )
+
+            code = main(
+                [
+                    "estimate",
+                    "--model",
+                    "m",
+                    "--input-tokens",
+                    "1000",
+                    "--prices",
+                    str(prices),
+                    "--format",
+                    "markdown",
+                    "--output",
+                    str(output),
+                ]
+            )
+
+            content = output.read_text(encoding="utf-8")
+
+        self.assertEqual(code, 0)
+        self.assertIn("Agent Cost Guardrail Report", content)
+
+    def test_cli_estimate_preserves_block_exit_code(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            policy = root / "policy.json"
+            prices = root / "prices.json"
+            policy.write_text('{"max_cost":1,"soft_limit":0.8,"hard_limit":1}', encoding="utf-8")
+            prices.write_text(
+                '{"models":{"m":{"input_per_million":1,"output_per_million":2}}}',
+                encoding="utf-8",
+            )
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = main(
+                    [
+                        "estimate",
+                        "--model",
+                        "m",
+                        "--input-tokens",
+                        "1000000",
+                        "--policy",
+                        str(policy),
+                        "--prices",
+                        str(prices),
+                    ]
+                )
+
+        self.assertEqual(code, 2)
+
+    def test_cli_estimate_rejects_bad_tool_count(self):
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stderr(stderr):
+            code = main(["estimate", "--model", "m", "--tool", "shell=bad"])
+
+        self.assertEqual(code, 3)
+        self.assertIn("tool estimate count", stderr.getvalue())
+
     def test_cli_evaluate_junit_output_file_preserves_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)

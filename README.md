@@ -9,6 +9,7 @@ agent-cost-guardrail 是一个面向 AI 代理开发者的成本/预算护栏工
 - 在 Codex、Claude Code、自研 Agent 任务结束后做成本审计。
 - 在 CI 中阻止单个 Agent 任务超过团队预算。
 - 在预运行或 dry-run 阶段，根据 token 账本估算是否应降级模型。
+- 在任务开始前用预计 token 和工具调用做预算预检，避免 agent 跑到一半才发现超支。
 - 将多段转录、JSONL 事件流、模型价格表和团队策略合并为机器可读报告。
 - 给平台团队提供统一的模型 allow/deny、软/硬预算阈值、工具调用上限和拆分建议。
 
@@ -65,6 +66,19 @@ agent-cost-guardrail evaluate examples/session.jsonl \
 agent-cost-guardrail init --directory .guardrail
 ```
 
+任务开始前做预算预检：
+
+```bash
+agent-cost-guardrail estimate \
+  --model gpt-4.1-mini \
+  --input-tokens 12000 \
+  --output-tokens 3000 \
+  --tool shell=8 \
+  --policy examples/policy.json \
+  --prices examples/prices.json \
+  --format markdown
+```
+
 校验配置：
 
 ```bash
@@ -87,6 +101,22 @@ agent-cost-guardrail evaluate INPUT [INPUT ...] [--policy policy.json] [--prices
 - `--format` 输出 `json`、`markdown` 或 `junit`。
 - `--output` 写入报告文件；省略时输出到 stdout。
 - `--always-zero` 适合 advisory CI，只生成报告但不阻断流水线。
+
+### `estimate`
+
+```bash
+agent-cost-guardrail estimate --model MODEL [--input-tokens N] [--output-tokens N] [--tool name=count] [--policy policy.json] [--prices prices.json] [--format json|markdown|junit] [--output report]
+```
+
+`estimate` 会构造一个合成 session 并复用完整策略引擎，适合在真正启动昂贵 agent 任务前做预算预检。
+
+常用参数：
+
+- `--model`：预计使用的模型，必填。
+- `--input-tokens`、`--output-tokens`、`--cached-input-tokens`、`--reasoning-tokens`：预计 token。
+- `--tool name=count`：预计工具调用次数，可重复，例如 `--tool shell=20 --tool web_search=2`。
+- `--session-id`、`--team`、`--task`：写入报告元数据。
+- `--always-zero`：只发布建议报告，不阻断 CI。
 
 ### `validate-config`
 
@@ -248,6 +278,18 @@ Markdown 报告适合写入 CI summary 或 PR 评论。JUnit 报告适合上传�
 GitHub Actions 示例：
 
 ```yaml
+- name: Preflight agent budget
+  run: |
+    agent-cost-guardrail estimate \
+      --model gpt-4.1-mini \
+      --input-tokens 12000 \
+      --output-tokens 3000 \
+      --tool shell=8 \
+      --policy .guardrail/policy.json \
+      --prices .guardrail/prices.json \
+      --format markdown \
+      --output guardrail-preflight.md
+
 - name: Evaluate agent cost
   run: |
     agent-cost-guardrail evaluate artifacts/agent-session.jsonl \
@@ -280,11 +322,12 @@ agent-cost-guardrail evaluate artifacts/agent-session.jsonl \
 
 Codex / Claude Code / 自研 Agent 接入建议：
 
-1. 在每次任务结束时导出 token 使用量和工具调用账本。
-2. 将供应商原始模型名通过 `aliases` 映射到团队价格表中的规范模型。
-3. 在 CI 或本地 preflight 中运行 `evaluate`。
-4. 将 JSON 报告存档，Markdown 报告写入日志或 PR 评论。
-5. 对退出码 `2` 的任务自动降级、拆分或要求人工确认。
+1. 任务开始前用 `estimate` 对预计 token 和工具调用做预检。
+2. 在每次任务结束时导出 token 使用量和工具调用账本。
+3. 将供应商原始模型名通过 `aliases` 映射到团队价格表中的规范模型。
+4. 在 CI 或本地流水线中运行 `evaluate`。
+5. 将 JSON 报告存档，Markdown 报告写入日志或 PR 评论。
+6. 对退出码 `2` 的任务自动降级、拆分或要求人工确认。
 
 ## Python API
 
@@ -390,6 +433,19 @@ agent-cost-guardrail evaluate examples/session.jsonl \
   --prices examples/prices.json \
   --format markdown \
   --output guardrail-report.md
+```
+
+Preflight an estimated task before starting an expensive agent run:
+
+```bash
+agent-cost-guardrail estimate \
+  --model gpt-4.1-mini \
+  --input-tokens 12000 \
+  --output-tokens 3000 \
+  --tool shell=8 \
+  --policy examples/policy.json \
+  --prices examples/prices.json \
+  --format markdown
 ```
 
 Write a JUnit XML report:
@@ -532,11 +588,12 @@ JUnit report for CI dashboards:
 
 Recommended integration flow:
 
-1. Export token usage and tool-call ledgers at the end of each agent task.
-2. Normalize vendor model names with `aliases`.
-3. Run `evaluate` in local automation or CI.
-4. Archive the JSON report and publish the Markdown report to logs or PR comments.
-5. For exit code `2`, downgrade, split the task, or require human approval.
+1. Run `estimate` before the task when you know the expected model, token budget, and tool-call budget.
+2. Export token usage and tool-call ledgers at the end of each agent task.
+3. Normalize vendor model names with `aliases`.
+4. Run `evaluate` in local automation or CI.
+5. Archive the JSON report and publish the Markdown report to logs or PR comments.
+6. For exit code `2`, downgrade, split the task, or require human approval.
 
 ### Python API
 
