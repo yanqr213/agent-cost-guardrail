@@ -75,6 +75,43 @@ def render_markdown(evaluation: Evaluation) -> str:
     return "\n".join(lines) + "\n"
 
 
+def render_step_summary(evaluation: Evaluation) -> str:
+    cost = evaluation.cost
+    lines = [
+        "## Agent Cost Guardrail",
+        "",
+        f"- Status: **{evaluation.status.upper()}**",
+        f"- Exit code: `{evaluation.exit_code}`",
+        f"- Session: `{evaluation.session.session_id}`",
+        f"- Estimated cost: **{cost.total_cost:.6f} {cost.currency}**",
+        f"- Tokens: `{cost.total_tokens()}`",
+        "",
+        "| Model | Priced as | Cost | Input | Output | Cached | Reasoning |",
+        "|---|---|---:|---:|---:|---:|---:|",
+    ]
+    if cost.by_model:
+        for item in cost.by_model:
+            missing = " (missing)" if item.missing_price else ""
+            lines.append(
+                f"| {item.model}{missing} | {item.priced_as} | {item.total_cost:.6f} | "
+                f"{item.input_cost:.6f} | {item.output_cost:.6f} | "
+                f"{item.cached_input_cost:.6f} | {item.reasoning_cost:.6f} |"
+            )
+    else:
+        lines.append("| _none_ | - | 0 | 0 | 0 | 0 | 0 |")
+    if evaluation.decisions:
+        lines.extend(["", "### Decisions", ""])
+        for decision in evaluation.decisions[:8]:
+            lines.append(f"- **{decision.level.upper()}** `{decision.code}`: {decision.message}")
+        if len(evaluation.decisions) > 8:
+            lines.append(f"- ... {len(evaluation.decisions) - 8} more decision(s)")
+    if evaluation.recommendations:
+        lines.extend(["", "### Recommendations", ""])
+        for recommendation in evaluation.recommendations[:6]:
+            lines.append(f"- {recommendation}")
+    return "\n".join(lines) + "\n"
+
+
 def render_junit(evaluation: Evaluation) -> str:
     decisions = evaluation.decisions
     tests = max(1, len(decisions))

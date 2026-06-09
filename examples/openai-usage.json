@@ -1,0 +1,16 @@
+{
+  "id": "resp-openai-001",
+  "model": "gpt-4.1-mini",
+  "usage": {
+    "input_tokens": 24000,
+    "output_tokens": 4200,
+    "cached_input_tokens": 8000,
+    "output_tokens_details": {
+      "reasoning_tokens": 900
+    }
+  },
+  "tool_calls": {
+    "web_search": 2,
+    "shell": 4
+  }
+}

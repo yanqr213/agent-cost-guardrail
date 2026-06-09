@@ -26,3 +26,13 @@ jobs:
           agent-cost-guardrail evaluate examples/session.json --policy examples/policy.json --prices examples/prices.json --format json --always-zero
           agent-cost-guardrail evaluate examples/session.json --policy examples/policy.json --prices examples/prices.json --format junit --output reports/guardrail-junit.xml --always-zero
           agent-cost-guardrail estimate --model gpt-4.1-mini --input-tokens 12000 --output-tokens 3000 --tool shell=8 --policy examples/policy.json --prices examples/prices.json --format markdown --output reports/estimate.md --always-zero
+          agent-cost-guardrail import-usage examples/openai-usage.json --provider openai --output reports/openai-session.json
+          agent-cost-guardrail import-usage examples/claude-usage.json --provider anthropic --output reports/claude-session.json
+          agent-cost-guardrail import-usage examples/litellm-usage.jsonl --provider litellm --output reports/litellm-session.json
+          agent-cost-guardrail import-usage examples/codex-usage.jsonl --provider codex --output reports/codex-session.json
+          python -m json.tool reports/openai-session.json > /dev/null
+          python -m json.tool reports/claude-session.json > /dev/null
+          python -m json.tool reports/litellm-session.json > /dev/null
+          python -m json.tool reports/codex-session.json > /dev/null
+          agent-cost-guardrail evaluate reports/openai-session.json --policy examples/policy.json --prices examples/prices.json --format markdown --output reports/openai-guardrail.md --summary-output reports/summary.md --always-zero
+          test -s reports/summary.md

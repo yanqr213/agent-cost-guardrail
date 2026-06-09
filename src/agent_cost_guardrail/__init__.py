@@ -1,6 +1,7 @@
 """Budget and cost guardrails for AI agent sessions."""
 
 from .api import evaluate_files, evaluate_session
+from .importers import import_usage_file, import_usage_files
 from .models import (
     BudgetPolicy,
     CostReport,
@@ -19,6 +20,8 @@ __all__ = [
     "Usage",
     "evaluate_files",
     "evaluate_session",
+    "import_usage_file",
+    "import_usage_files",
 ]
 
-__version__ = "0.3.0"
+__version__ = "0.4.0"

@@ -11,9 +11,10 @@ from . import __version__
 from .api import evaluate_files, evaluate_session
 from .config import load_policy, load_price_catalog
 from .errors import GuardrailError
+from .importers import PROVIDERS, import_usage_files, session_to_json
 from .models import Session, Usage
 from .policy import EXIT_ERROR
-from .reporting import render_json, render_junit, render_markdown
+from .reporting import render_json, render_junit, render_markdown, render_step_summary
 
 
 def build_parser() -> argparse.ArgumentParser:
@@ -35,6 +36,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Report format.",
     )
     evaluate.add_argument("--output", type=Path, help="Write the report to a file instead of stdout.")
+    evaluate.add_argument("--summary-output", type=Path, help="Write a compact GitHub step summary Markdown file.")
     evaluate.add_argument(
         "--always-zero",
         action="store_true",
@@ -66,6 +68,7 @@ def build_parser() -> argparse.ArgumentParser:
         help="Report format.",
     )
     estimate.add_argument("--output", type=Path, help="Write the report to a file instead of stdout.")
+    estimate.add_argument("--summary-output", type=Path, help="Write a compact GitHub step summary Markdown file.")
     estimate.add_argument(
         "--always-zero",
         action="store_true",
@@ -77,6 +80,18 @@ def build_parser() -> argparse.ArgumentParser:
     validate.add_argument("--policy", type=Path, help="Budget policy JSON file.")
     validate.add_argument("--prices", type=Path, help="Model price catalog JSON file.")
     validate.set_defaults(func=_cmd_validate)
+
+    import_usage = subparsers.add_parser("import-usage", help="Normalize provider usage exports to session JSON.")
+    import_usage.add_argument("inputs", nargs="+", type=Path, help="Provider usage JSON/JSONL files.")
+    import_usage.add_argument(
+        "--provider",
+        choices=PROVIDERS,
+        default="auto",
+        help="Provider adapter to use.",
+    )
+    import_usage.add_argument("--session-id", help="Override the normalized session id.")
+    import_usage.add_argument("--output", type=Path, help="Write normalized session JSON to a file.")
+    import_usage.set_defaults(func=_cmd_import_usage)
 
     init = subparsers.add_parser("init", help="Write example policy and price files.")
     init.add_argument("--directory", type=Path, default=Path("."), help="Destination directory.")
@@ -104,7 +119,7 @@ def main(argv: Optional[Iterable[str]] = None) -> int:
 
 def _cmd_evaluate(args: argparse.Namespace) -> int:
     evaluation = evaluate_files(args.inputs, policy_path=args.policy, prices_path=args.prices)
-    return _emit_evaluation(evaluation, args.format, args.output, args.always_zero)
+    return _emit_evaluation(evaluation, args.format, args.output, args.always_zero, args.summary_output)
 
 
 def _cmd_estimate(args: argparse.Namespace) -> int:
@@ -128,10 +143,16 @@ def _cmd_estimate(args: argparse.Namespace) -> int:
         policy=load_policy(args.policy),
         prices=load_price_catalog(args.prices),
     )
-    return _emit_evaluation(evaluation, args.format, args.output, args.always_zero)
+    return _emit_evaluation(evaluation, args.format, args.output, args.always_zero, args.summary_output)
 
 
-def _emit_evaluation(evaluation, report_format: str, output: Optional[Path], always_zero: bool) -> int:
+def _cmd_import_usage(args: argparse.Namespace) -> int:
+    session = import_usage_files(args.inputs, provider=args.provider, session_id=args.session_id)
+    _write_report(session_to_json(session), args.output)
+    return 0
+
+
+def _emit_evaluation(evaluation, report_format: str, output: Optional[Path], always_zero: bool, summary_output: Optional[Path]) -> int:
     if report_format == "json":
         report = render_json(evaluation)
     elif report_format == "junit":
@@ -139,6 +160,8 @@ def _emit_evaluation(evaluation, report_format: str, output: Optional[Path], alw
     else:
         report = render_markdown(evaluation)
     _write_report(report, output)
+    if summary_output:
+        _write_report(render_step_summary(evaluation), summary_output)
     return 0 if always_zero else evaluation.exit_code
 
 

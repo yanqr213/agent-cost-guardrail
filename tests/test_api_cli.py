@@ -114,6 +114,41 @@ class CliTests(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertIn("Agent Cost Guardrail Report", content)
 
+    def test_cli_evaluate_writes_step_summary(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            session = root / "session.json"
+            summary = root / "summary.md"
+            policy = root / "policy.json"
+            prices = root / "prices.json"
+            session.write_text('{"usage":{"model":"m","input_tokens":800000}}', encoding="utf-8")
+            policy.write_text('{"max_cost":1,"soft_limit":0.8,"hard_limit":1}', encoding="utf-8")
+            prices.write_text(
+                '{"models":{"m":{"input_per_million":1,"output_per_million":2}}}',
+                encoding="utf-8",
+            )
+
+            with contextlib.redirect_stdout(io.StringIO()):
+                code = main(
+                    [
+                        "evaluate",
+                        str(session),
+                        "--policy",
+                        str(policy),
+                        "--prices",
+                        str(prices),
+                        "--summary-output",
+                        str(summary),
+                        "--always-zero",
+                    ]
+                )
+
+            content = summary.read_text(encoding="utf-8")
+
+        self.assertEqual(code, 0)
+        self.assertIn("Agent Cost Guardrail", content)
+        self.assertIn("WARN", content)
+
     def test_cli_estimate_json_stdout(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
@@ -176,6 +211,52 @@ class CliTests(unittest.TestCase):
 
         self.assertEqual(code, 0)
         self.assertIn("Agent Cost Guardrail Report", content)
+
+    def test_cli_import_usage_outputs_normalized_session(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "openai.json"
+            normalized = root / "normalized.json"
+            raw.write_text(
+                json.dumps(
+                    {
+                        "id": "resp-1",
+                        "model": "m",
+                        "usage": {"input_tokens": 1000, "output_tokens": 200},
+                        "tool_calls": {"web_search": 2},
+                    }
+                ),
+                encoding="utf-8",
+            )
+
+            code = main(["import-usage", str(raw), "--provider", "openai", "--output", str(normalized)])
+            payload = json.loads(normalized.read_text(encoding="utf-8"))
+
+        self.assertEqual(code, 0)
+        self.assertEqual(payload["session_id"], "resp-1")
+        self.assertEqual(payload["usage"][0]["tool_calls"]["web_search"], 2)
+
+    def test_cli_import_usage_stdout_auto(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw = root / "litellm.json"
+            raw.write_text('{"model":"openai/m","prompt_tokens":10,"completion_tokens":2}', encoding="utf-8")
+            stdout = io.StringIO()
+
+            with contextlib.redirect_stdout(stdout):
+                code = main(["import-usage", str(raw)])
+
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(stdout.getvalue())["usage"][0]["model"], "openai/m")
+
+    def test_cli_import_usage_missing_file_returns_error_code(self):
+        stderr = io.StringIO()
+
+        with contextlib.redirect_stderr(stderr):
+            code = main(["import-usage", "missing.json", "--provider", "openai"])
+
+        self.assertEqual(code, 3)
+        self.assertIn("missing.json", stderr.getvalue())
 
     def test_cli_estimate_preserves_block_exit_code(self):
         with tempfile.TemporaryDirectory() as tmp:

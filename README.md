@@ -10,6 +10,7 @@ agent-cost-guardrail 是一个面向 AI 代理开发者的成本/预算护栏工
 - 在 CI 中阻止单个 Agent 任务超过团队预算。
 - 在预运行或 dry-run 阶段，根据 token 账本估算是否应降级模型。
 - 在任务开始前用预计 token 和工具调用做预算预检，避免 agent 跑到一半才发现超支。
+- 将 OpenAI、Anthropic Claude、LiteLLM、Codex-style 原始 usage 导出归一化后再做预算评估。
 - 将多段转录、JSONL 事件流、模型价格表和团队策略合并为机器可读报告。
 - 给平台团队提供统一的模型 allow/deny、软/硬预算阈值、工具调用上限和拆分建议。
 
@@ -87,6 +88,18 @@ agent-cost-guardrail validate-config \
   --prices .guardrail/prices.json
 ```
 
+把供应商原始 usage 导入为标准 session JSON：
+
+```bash
+agent-cost-guardrail import-usage examples/openai-usage.json \
+  --provider openai \
+  --output reports/openai-session.json
+
+agent-cost-guardrail evaluate reports/openai-session.json \
+  --policy examples/policy.json \
+  --prices examples/prices.json
+```
+
 ## CLI
 
 ### `evaluate`
@@ -117,6 +130,27 @@ agent-cost-guardrail estimate --model MODEL [--input-tokens N] [--output-tokens 
 - `--tool name=count`：预计工具调用次数，可重复，例如 `--tool shell=20 --tool web_search=2`。
 - `--session-id`、`--team`、`--task`：写入报告元数据。
 - `--always-zero`：只发布建议报告，不阻断 CI。
+
+### `import-usage`
+
+```bash
+agent-cost-guardrail import-usage INPUT [INPUT ...] [--provider auto|openai|anthropic|litellm|codex] [--session-id ID] [--output session.json]
+```
+
+`import-usage` 将 OpenAI Responses/Chat usage、Anthropic Claude usage、LiteLLM spend/usage 记录、Codex-style JSONL 工具事件归一化为本项目标准 `Session` JSON。推荐工作流是先导入、存档 normalized JSON，再用 `evaluate` 复用现有预算策略。
+
+可直接复制的示例：
+
+```bash
+agent-cost-guardrail import-usage examples/openai-usage.json --provider openai --output reports/openai-session.json
+agent-cost-guardrail import-usage examples/claude-usage.json --provider anthropic --output reports/claude-session.json
+agent-cost-guardrail import-usage examples/litellm-usage.jsonl --provider litellm --output reports/litellm-session.json
+agent-cost-guardrail import-usage examples/codex-usage.jsonl --provider codex --output reports/codex-session.json
+```
+
+`--provider auto` 会根据字段尽量识别来源；生产流水线建议显式指定 provider，避免不同供应商字段重名导致误判。
+
+Anthropic 导入会把 `cache_creation_input_tokens` 计入普通 `input_tokens`，把 `cache_read_input_tokens` 计入 `cached_input_tokens`。这样默认不会把缓存写入按较低 cached rate 计算，避免低估成本；如团队价格表有更细的缓存写入费率，建议先在导出阶段拆成团队自己的标准模型名或扩展价格表。
 
 ### `validate-config`
 
@@ -273,6 +307,16 @@ JSON 报告包含：
 
 Markdown 报告适合写入 CI summary 或 PR 评论。JUnit 报告适合上传到测试报告面板：hard decision 会渲染为 failure，soft decision 会写入 `system-out`，通过策略时会输出一个 `policy.pass` testcase。
 
+如果只是写入 GitHub Actions Step Summary，建议使用 `--summary-output` 生成更短的摘要 Markdown，而不是把完整报告塞进 summary：
+
+```bash
+agent-cost-guardrail evaluate reports/openai-session.json \
+  --policy examples/policy.json \
+  --prices examples/prices.json \
+  --summary-output "$GITHUB_STEP_SUMMARY" \
+  --always-zero
+```
+
 ## CI / Agent 集成
 
 GitHub Actions 示例：
@@ -296,7 +340,27 @@ GitHub Actions 示例：
       --policy .guardrail/policy.json \
       --prices .guardrail/prices.json \
       --format markdown \
-      --output guardrail-report.md
+      --output guardrail-report.md \
+      --summary-output "$GITHUB_STEP_SUMMARY"
+```
+
+供应商原始 usage 归一化后再评估：
+
+```yaml
+- name: Normalize OpenAI usage
+  run: |
+    agent-cost-guardrail import-usage artifacts/openai-usage.json \
+      --provider openai \
+      --output artifacts/session.normalized.json
+
+- name: Evaluate normalized usage
+  run: |
+    agent-cost-guardrail evaluate artifacts/session.normalized.json \
+      --policy .guardrail/policy.json \
+      --prices .guardrail/prices.json \
+      --format json \
+      --output guardrail-report.json \
+      --summary-output "$GITHUB_STEP_SUMMARY"
 ```
 
 生成 JUnit 报告给 CI 测试面板：
@@ -369,6 +433,7 @@ python -m agent_cost_guardrail validate-config --policy examples/policy.json --p
 
 - `src/agent_cost_guardrail/models.py`: dataclass 数据模型
 - `src/agent_cost_guardrail/parsers.py`: JSON、JSONL、文本转录解析
+- `src/agent_cost_guardrail/importers.py`: OpenAI、Anthropic、LiteLLM、Codex usage 导入适配器
 - `src/agent_cost_guardrail/config.py`: 价格表和策略校验
 - `src/agent_cost_guardrail/costing.py`: 成本估算
 - `src/agent_cost_guardrail/policy.py`: 阈值和退出码
@@ -392,6 +457,7 @@ agent-cost-guardrail is a Python 3.9+ CLI and importable API for AI-agent budget
 - Audit Codex, Claude Code, or custom agent sessions after a task finishes.
 - Block over-budget agent runs in CI.
 - Run preflight or dry-run checks before allowing an expensive model to continue.
+- Normalize raw OpenAI, Anthropic Claude, LiteLLM, or Codex-style usage exports before evaluating them.
 - Merge multiple transcript and ledger files into one machine-readable report.
 - Enforce team-wide model allow/deny lists, soft/hard thresholds, tool-call limits, and model-specific overrides.
 
@@ -447,6 +513,31 @@ agent-cost-guardrail estimate \
   --prices examples/prices.json \
   --format markdown
 ```
+
+Normalize raw provider usage into the standard session JSON:
+
+```bash
+agent-cost-guardrail import-usage examples/openai-usage.json \
+  --provider openai \
+  --output reports/openai-session.json
+
+agent-cost-guardrail evaluate reports/openai-session.json \
+  --policy examples/policy.json \
+  --prices examples/prices.json
+```
+
+Provider examples:
+
+```bash
+agent-cost-guardrail import-usage examples/openai-usage.json --provider openai --output reports/openai-session.json
+agent-cost-guardrail import-usage examples/claude-usage.json --provider anthropic --output reports/claude-session.json
+agent-cost-guardrail import-usage examples/litellm-usage.jsonl --provider litellm --output reports/litellm-session.json
+agent-cost-guardrail import-usage examples/codex-usage.jsonl --provider codex --output reports/codex-session.json
+```
+
+`--provider auto` detects common shapes, but CI workflows should usually set the provider explicitly so overlapping token field names cannot be misread.
+
+For Anthropic imports, `cache_creation_input_tokens` is counted as regular `input_tokens`, while `cache_read_input_tokens` is counted as `cached_input_tokens`. This conservative mapping avoids pricing cache writes at a cheaper cached-read rate by default. If your team tracks a separate cache-write rate, normalize that in your own export pipeline or extend the price catalog before evaluation.
 
 Write a JUnit XML report:
 
@@ -556,7 +647,19 @@ Policy behavior:
 
 ### Report Format
 
-JSON reports include `status`, `exit_code`, session metadata and transcript preview, cost totals, per-model cost details, policy decisions, and recommendations. Markdown reports contain the same information in a human-readable form suitable for CI summaries or pull request comments. JUnit reports make hard decisions test failures and place soft warnings in `system-out`.
+JSON reports include `status`, `exit_code`, session metadata and transcript preview, cost totals, per-model cost details, policy decisions, and recommendations. Markdown reports contain the same information in a human-readable form suitable for logs or pull request comments. JUnit reports make hard decisions test failures and place soft warnings in `system-out`.
+
+For GitHub Actions Step Summary, use `--summary-output` to write a compact Markdown summary while keeping the full report as an artifact:
+
+```bash
+agent-cost-guardrail evaluate reports/openai-session.json \
+  --policy examples/policy.json \
+  --prices examples/prices.json \
+  --format markdown \
+  --output reports/full-report.md \
+  --summary-output "$GITHUB_STEP_SUMMARY" \
+  --always-zero
+```
 
 The full transcript is not emitted in reports; only a bounded preview is included to reduce accidental leakage in logs.
 
@@ -571,7 +674,27 @@ GitHub Actions:
       --policy .guardrail/policy.json \
       --prices .guardrail/prices.json \
       --format markdown \
-      --output guardrail-report.md
+      --output guardrail-report.md \
+      --summary-output "$GITHUB_STEP_SUMMARY"
+```
+
+Normalize vendor usage before evaluating:
+
+```yaml
+- name: Normalize OpenAI usage
+  run: |
+    agent-cost-guardrail import-usage artifacts/openai-usage.json \
+      --provider openai \
+      --output artifacts/session.normalized.json
+
+- name: Evaluate normalized usage
+  run: |
+    agent-cost-guardrail evaluate artifacts/session.normalized.json \
+      --policy .guardrail/policy.json \
+      --prices .guardrail/prices.json \
+      --format json \
+      --output guardrail-report.json \
+      --summary-output "$GITHUB_STEP_SUMMARY"
 ```
 
 JUnit report for CI dashboards:
@@ -591,20 +714,23 @@ Recommended integration flow:
 1. Run `estimate` before the task when you know the expected model, token budget, and tool-call budget.
 2. Export token usage and tool-call ledgers at the end of each agent task.
 3. Normalize vendor model names with `aliases`.
-4. Run `evaluate` in local automation or CI.
-5. Archive the JSON report and publish the Markdown report to logs or PR comments.
-6. For exit code `2`, downgrade, split the task, or require human approval.
+4. Convert raw provider usage with `import-usage` when the agent does not already emit the standard session JSON.
+5. Run `evaluate` in local automation or CI.
+6. Archive the JSON report and publish the Markdown report to logs or PR comments.
+7. For exit code `2`, downgrade, split the task, or require human approval.
 
 ### Python API
 
 ```python
 from pathlib import Path
-from agent_cost_guardrail import evaluate_files
+from agent_cost_guardrail import evaluate_session, import_usage_files
+from agent_cost_guardrail.config import load_policy, load_price_catalog
 
-evaluation = evaluate_files(
-    [Path("examples/session.json")],
-    policy_path=Path("examples/policy.json"),
-    prices_path=Path("examples/prices.json"),
+session = import_usage_files([Path("examples/openai-usage.json")], provider="openai")
+evaluation = evaluate_session(
+    session,
+    policy=load_policy(Path("examples/policy.json")),
+    prices=load_price_catalog(Path("examples/prices.json")),
 )
 
 print(evaluation.status)
@@ -635,6 +761,7 @@ Main modules:
 
 - `models.py`: dataclass models
 - `parsers.py`: JSON, JSONL, and text parsing
+- `importers.py`: OpenAI, Anthropic, LiteLLM, and Codex usage import adapters
 - `config.py`: policy and price validation
 - `costing.py`: cost estimation
 - `policy.py`: thresholds and exit codes

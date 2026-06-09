@@ -1,0 +1,2 @@
+{"request_id":"litellm-001","model":"openai/gpt-4.1-mini","prompt_tokens":9000,"completion_tokens":1800,"prompt_tokens_details":{"cached_tokens":2500},"completion_tokens_details":{"reasoning_tokens":300},"tool_calls":{"shell":2}}
+{"request_id":"litellm-002","model":"anthropic/claude-sonnet-4","prompt_tokens":7000,"completion_tokens":1200,"tool_calls":{"web_search":1}}
